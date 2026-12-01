@@ -1,9 +1,4 @@
-"""Dataset loading.
-
-Every dataset is returned as a :class:`Dataset` with numeric, imputed features so that all
-models in :mod:`iml_feature_effects.models` can be fit on it directly. Add further loaders
-(e.g. other OpenML or Kaggle datasets) following the pattern of :func:`load_bike_sharing`.
-"""
+"""Dataset loading."""
 
 from __future__ import annotations
 
@@ -20,10 +15,10 @@ PGA_FEATURES = ["Avg Distance", "Fairway Percentage", "gir", "Average Putts", "A
 
 @dataclass(frozen=True)
 class Dataset:
-    """A preprocessed tabular regression dataset.
+    """A tabular dataset.
 
     :param name: Human-readable dataset name, used in result tables and plots.
-    :param X: Numeric feature matrix without missing values.
+    :param X: Numeric feature matrix.
     :param y: Target vector.
     """
 
@@ -67,3 +62,22 @@ def load_wine_quality(data_home: Path = DATA_HOME) -> Dataset:
     features = data.drop(columns="quality")
     groups = features.groupby(list(features.columns), sort=False).ngroup()
     return Dataset(name="wine_quality_red", X=features, y=data["quality"], groups=groups)
+
+
+def load_auto_mpg(data_home: Path = DATA_HOME) -> Dataset:
+    data = pd.read_csv(data_home / "auto_mpg.csv", na_values="?")
+    features = data.drop(columns=["mpg", "car_name"])
+    X = pd.get_dummies(features, columns=["origin"], dtype=float)
+    return Dataset(name="auto_mpg", X=X, y=data["mpg"])
+
+
+def load_appliances_energy(data_home: Path = DATA_HOME) -> Dataset:
+    data = pd.read_csv(data_home / "appliances_energy.csv", parse_dates=["date"]).sort_values("date")
+    X = data.drop(columns=["Appliances", "date", "rv2"])
+    return Dataset(name="appliances_energy", X=X, y=data["Appliances"])
+
+
+def load_dry_bean(data_home: Path = DATA_HOME) -> Dataset:
+    data = pd.read_csv(data_home / "dry_bean.csv")
+    X = data[["Area", "MajorAxisLength", "MinorAxisLength", "AspectRation"]]
+    return Dataset(name="dry_bean", X=X, y=data["Class"])
