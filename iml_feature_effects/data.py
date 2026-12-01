@@ -81,3 +81,12 @@ def load_dry_bean(data_home: Path = DATA_HOME) -> Dataset:
     data = pd.read_csv(data_home / "dry_bean.csv")
     X = data[["Area", "MajorAxisLength", "MinorAxisLength", "AspectRation"]]
     return Dataset(name="dry_bean", X=X, y=data["Class"])
+
+
+def load_airfoil_self_noise(data_home: Path = DATA_HOME) -> Dataset:
+    data = pd.read_csv(data_home / "airfoil_self_noise.csv")
+    target = "scaled_sound_pressure"
+    features = data.drop(columns=target)
+    setup = features.drop(columns="frequency")
+    groups = setup.groupby(list(setup.columns), sort=False).ngroup()
+    return Dataset(name="airfoil_self_noise", X=features, y=data[target], groups=groups)
