@@ -16,6 +16,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+notebook = [
+    "ipykernel>=6.29",
+    "nbconvert>=7.16",
+]
 dev = [
     "pytest>=8.0",
 ]

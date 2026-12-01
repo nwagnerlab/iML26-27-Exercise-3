@@ -64,23 +64,35 @@ def load_wine_quality(data_home: Path = DATA_HOME) -> Dataset:
     return Dataset(name="wine_quality_red", X=features, y=data["quality"], groups=groups)
 
 
-def load_auto_mpg(data_home: Path = DATA_HOME) -> Dataset:
+def load_auto_mpg(data_home: Path = DATA_HOME, *, encode_origin: bool = True) -> Dataset:
+    """Load MPG data, optionally leaving origin for a training-fitted encoder."""
     data = pd.read_csv(data_home / "auto_mpg.csv", na_values="?")
     features = data.drop(columns=["mpg", "car_name"])
-    X = pd.get_dummies(features, columns=["origin"], dtype=float)
-    return Dataset(name="auto_mpg", X=X, y=data["mpg"])
+    if encode_origin:
+        features = pd.get_dummies(features, columns=["origin"], dtype=float)
+    return Dataset(name="auto_mpg", X=features, y=data["mpg"])
 
 
-def load_appliances_energy(data_home: Path = DATA_HOME) -> Dataset:
+def load_appliances_energy(
+    data_home: Path = DATA_HOME, *, include_rv2: bool = False, include_timestamps: bool = False
+) -> Dataset:
+    """Load chronologically sorted observations, optionally retaining timestamps as metadata."""
     data = pd.read_csv(data_home / "appliances_energy.csv", parse_dates=["date"]).sort_values("date")
-    X = data.drop(columns=["Appliances", "date", "rv2"])
-    return Dataset(name="appliances_energy", X=X, y=data["Appliances"])
+    excluded = ["Appliances", "date"] if include_rv2 else ["Appliances", "date", "rv2"]
+    return Dataset(
+        name="appliances_energy", X=data.drop(columns=excluded), y=data["Appliances"],
+        groups=data["date"] if include_timestamps else None,
+    )
 
 
-def load_dry_bean(data_home: Path = DATA_HOME) -> Dataset:
+def load_dry_bean(data_home: Path = DATA_HOME, *, all_features: bool = False) -> Dataset:
+    """Load bean data, optionally retaining every descriptor and correcting the ratio header."""
     data = pd.read_csv(data_home / "dry_bean.csv")
-    X = data[["Area", "MajorAxisLength", "MinorAxisLength", "AspectRation"]]
-    return Dataset(name="dry_bean", X=X, y=data["Class"])
+    if all_features:
+        features = data.drop(columns="Class").rename(columns={"AspectRation": "AspectRatio"})
+    else:
+        features = data[["Area", "MajorAxisLength", "MinorAxisLength", "AspectRation"]]
+    return Dataset(name="dry_bean", X=features, y=data["Class"])
 
 
 def load_airfoil_self_noise(data_home: Path = DATA_HOME) -> Dataset:
