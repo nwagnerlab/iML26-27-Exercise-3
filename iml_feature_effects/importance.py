@@ -40,6 +40,7 @@ def subgroup_permutation(features: Sequence[str], strata: Callable[[pd.DataFrame
 
 def conditional_reconstruction(feature: str, reconstruct: Callable[[pd.DataFrame], np.ndarray]) -> Perturbation:
     """Plug in a reconstruction, an exact conditional draw only for an exact identity."""
+
     def perturb(X, rng):
         changed = X.copy()
         changed[feature] = reconstruct(X)
@@ -52,10 +53,9 @@ def predictions(model, X, classification=False):
     return model.predict_proba(X) if classification else model.predict(X)
 
 
-def observation_losses(y, prediction, classes=None):
-    """Return squared errors or multiclass negative log probabilities in model class order."""
+def observation_losses(y, prediction, classes=None, *, regression_loss=np.square):
     if classes is None:
-        return (np.asarray(y) - prediction) ** 2
+        return regression_loss(np.asarray(y) - prediction)
 
     positions = pd.Index(classes).get_indexer(y)
     if (positions < 0).any():
@@ -87,13 +87,22 @@ def paired_interval(differences, *, seed=0, draws=600, block_size=1):
 
 
 def perturbation_importance(
-    model, X, y, perturb: Perturbation, *, classification=False, repeats=30, seed=0, block_size=1
+    model,
+    X,
+    y,
+    perturb: Perturbation,
+    *,
+    classification=False,
+    repeats=30,
+    seed=0,
+    block_size=1,
+    regression_loss=np.square,
 ):
     """Evaluate marginal PFI or CFI according to the supplied perturbation rule."""
     rng = np.random.default_rng(seed)
     original = predictions(model, X, classification)
     classes = model.classes_ if classification else None
-    original_loss = observation_losses(y, original, classes)
+    original_loss = observation_losses(y, original, classes, regression_loss=regression_loss)
     differences = np.empty((repeats, len(X)))
     sensitivity = np.empty_like(differences)
     # Batch small draws to avoid starting prediction workers for every permutation.
@@ -110,8 +119,9 @@ def perturbation_importance(
                 changed[repeat] = candidate
         if changed:
             batch_prediction = predictions(model, pd.concat(changed.values()), classification)
-            for repeat, perturbed in zip(changed, batch_prediction.reshape((-1, *original.shape))):
-                differences[repeat] = observation_losses(y, perturbed, classes) - original_loss
+            for repeat, perturbed in zip(changed, batch_prediction.reshape((-1, *original.shape)), strict=True):
+                losses = observation_losses(y, perturbed, classes, regression_loss=regression_loss)
+                differences[repeat] = losses - original_loss
                 sensitivity[repeat] = prediction_changes(original, perturbed)
 
     per_repeat = differences.mean(axis=1)
@@ -138,15 +148,25 @@ def fit_loco(model, X_train, y_train, features: Sequence[str]):
     return clone(model).fit(X_train.drop(columns=list(features)), y_train)
 
 
-def score_loco(full, reduced, X, y, features: Sequence[str], *, classification=False, seed=0, block_size=1):
+def score_loco(
+    full,
+    reduced,
+    X,
+    y,
+    features: Sequence[str],
+    *,
+    classification=False,
+    seed=0,
+    block_size=1,
+    regression_loss=np.square,
+):
     """Score paired full and reduced models on the same evaluation observations."""
     classes = full.classes_ if classification else None
     if classification and not np.array_equal(classes, reduced.classes_):
         raise ValueError("Full and reduced models must learn the same classes.")
-    full_loss = observation_losses(y, predictions(full, X, classification), classes)
-    reduced_loss = observation_losses(
-        y, predictions(reduced, X.drop(columns=list(features)), classification), classes
-    )
+    full_loss = observation_losses(y, predictions(full, X, classification), classes, regression_loss=regression_loss)
+    reduced_prediction = predictions(reduced, X.drop(columns=list(features)), classification)
+    reduced_loss = observation_losses(y, reduced_prediction, classes, regression_loss=regression_loss)
     differences = reduced_loss - full_loss
     low, high = paired_interval(differences, seed=seed, block_size=block_size)
     return {
@@ -156,3 +176,27 @@ def score_loco(full, reduced, X, y, features: Sequence[str], *, classification=F
         "ci_low": low,
         "ci_high": high,
     }
+
+
+def masking_effects(model, X, y, features, orders, percentages):
+    observed = model.predict(X)
+    masked = X.copy()
+    masked[list(features)] = np.nan
+    missing = model.predict(masked)
+    baseline = np.abs(y.to_numpy() - observed)
+    differences = np.abs(y.to_numpy() - missing) - baseline
+    rows = []
+    for percentage in percentages:
+        count = round(len(X) * percentage / 100)
+        positions = orders[:, :count]
+        delta = differences[positions].sum(axis=1) / len(X)
+        rows.append(
+            {
+                "percent": percentage,
+                "masked_rows": count,
+                "test_rows": len(X),
+                "baseline_mae": baseline.mean(),
+                "delta_mae": delta.mean(),
+            }
+        )
+    return rows

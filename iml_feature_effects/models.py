@@ -12,12 +12,14 @@ import warnings
 
 import numpy as np
 from sklearn.base import BaseEstimator, RegressorMixin, clone
-from sklearn.compose import TransformedTargetRegressor
+from sklearn.compose import TransformedTargetRegressor, make_column_selector, make_column_transformer
+from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.exceptions import ConvergenceWarning
+from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
 from sklearn.neural_network import MLPRegressor
 from sklearn.pipeline import Pipeline, make_pipeline
-from sklearn.preprocessing import SplineTransformer, StandardScaler
+from sklearn.preprocessing import OneHotEncoder, SplineTransformer, StandardScaler
 
 
 class SubsampledRegressor(RegressorMixin, BaseEstimator):
@@ -99,3 +101,35 @@ def get_models(seed: int = 0) -> dict[str, BaseEstimator]:
 
 def get_gam_models(alphas: tuple[float, ...]) -> dict[float, Pipeline]:
     return {alpha: make_pipeline(SplineTransformer(n_knots=30, degree=3), Ridge(alpha=alpha)) for alpha in alphas}
+
+
+def auto_encoder():
+    return make_column_transformer(
+        (OneHotEncoder(handle_unknown="ignore"), make_column_selector(pattern="^origin$")),
+        remainder="passthrough",
+    )
+
+
+def auto_forest(seed: int) -> Pipeline:
+    return make_pipeline(
+        auto_encoder(),
+        SimpleImputer(strategy="median"),
+        RandomForestRegressor(n_estimators=160, min_samples_leaf=3, random_state=seed),
+    )
+
+
+def get_auto_mpg_models(seed: int) -> dict[str, BaseEstimator]:
+    from tabpfn import TabPFNRegressor
+    from tabpfn.constants import ModelVersion
+
+    return {
+        "Random Forest": auto_forest(seed),
+        "Gradient Boosting": make_pipeline(
+            auto_encoder(),
+            HistGradientBoostingRegressor(max_iter=250, max_leaf_nodes=15, l2_regularization=1, random_state=seed),
+        ),
+        "Ridge": make_pipeline(auto_encoder(), SimpleImputer(strategy="median"), StandardScaler(), Ridge()),
+        "TabPFN": TabPFNRegressor.create_default_for_version(
+            ModelVersion.V2, n_estimators=2, fit_mode="fit_with_cache", random_state=seed
+        ),
+    }
